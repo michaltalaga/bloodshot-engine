@@ -1,15 +1,14 @@
 # bloodshot-engine
 
-[Bloodshot](https://github.com/anomalyco/bloodshot) makes films from code, and building a film takes a compiler, a C compiler, FFmpeg and more. This repository packs all of it into one download for Windows and one for Linux, so that nothing needs to be installed. The `bloodshot` plugin of a [tAIverns](https://github.com/michaltalaga/taiverns) peon downloads the pack for its machine when it is turned on.
+[Bloodshot](https://github.com/anomalyco/bloodshot) makes films from code, and building a film takes a compiler, a C compiler, FFmpeg and more. This repository packs all of it into one download for Windows and one for Linux, so that nothing needs to be installed. The `bloodshot` plugin of a [tAIverns](https://github.com/michaltalaga/taiverns) peon downloads the pack for its machine when a person turns it on.
 
 Nothing here changes Bloodshot, or any of the programs packed with it: each release says what is in it and under which licence.
 
-## A new release
+## Releases
 
-When Bloodshot has a version worth moving to:
+Once a day, the Release workflow looks for a new version of Bloodshot. It packs it, makes a film with each pack on a clean machine through the plugin's own tests, and releases the two as `<Bloodshot's tag>-<build>`, with a `release.json` that says what is in the release. A peon whose plugin is on reads that file, and offers the new version to its person. Where a pack can't make the film, nothing is released, and peons stay at the version they have.
 
-1. Start Actions → Release → Run workflow, with Bloodshot's tag. It packs both, makes a film with each on a clean machine through the plugin's own tests, and releases them as `<Bloodshot's tag>-<build>`.
-2. Put the tag, and each file's sha256 and size, which the run's page shows, into the plugin's `release.json` in tAIverns.
+To pack a version again, as its next build, start the workflow by hand: Actions → Release → Run workflow.
 
 ## What is special in the packs
 

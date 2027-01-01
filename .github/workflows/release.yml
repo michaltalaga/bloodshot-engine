@@ -1,27 +1,73 @@
 name: Release
 
-# By hand (Actions → Release → Run workflow), when Bloodshot has a version worth moving to: packs Bloodshot with everything it takes to build
-# and run its films, for Windows and for Linux, makes a film with each pack on a machine that has none of it, and releases the two together.
+# Once a day, and by hand (Actions → Release → Run workflow): when Bloodshot has a version that isn't released here yet, packs it with everything
+# it takes to build and run its films, for Windows and for Linux, makes a film with each pack on a machine that has none of it, and releases the
+# two together. tAIverns' peons read the newest release's release.json, and offer the version to their people. By hand it packs the version
+# again too, as the next build of it, for when what is packed with it has changed.
 
 on:
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       bloodshot:
-        description: Bloodshot's tag.
-        default: v0.1.2
-      build:
-        description: The release's number for that tag, raised when what is packed with it changes.
-        default: "1"
+        description: Bloodshot's tag, such as v0.1.2; its newest version where this is empty.
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+
 env:
-  BLOODSHOT: ${{ inputs.bloodshot }}
+  ORIGINAL: anomalyco/bloodshot
+  # How a pack is laid out and run, which the peon's plugin has to know: raised with a change that the plugins before it can't work with, so that
+  # no peon offers a pack it can't use.
+  LAYOUT: 1
 
 jobs:
+  version:
+    name: Bloodshot's newest version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      bloodshot: ${{ steps.version.outputs.bloodshot }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      # GitHub turns a public repository's schedules off after 60 days without a commit; turning this one on again starts the count anew.
+      - name: Keep the schedule on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/enable" --silent || echo "::warning::The schedule couldn't be kept on."
+      - name: The version, and whether it is released here
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.bloodshot }}
+        run: |
+          set -euo pipefail
+          versions=$(git ls-remote --tags --refs "https://github.com/$ORIGINAL" | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          bloodshot=${ASKED:-$(tail -1 <<< "$versions")}
+          grep -qxF -- "$bloodshot" <<< "$versions" || { echo "::error::Bloodshot has no version $bloodshot."; exit 1; }
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          last=$(sed -n "s/^$bloodshot-//p" <<< "$released" | sort -n | tail -1)
+          if [ -n "$last" ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            echo "Nothing new: Bloodshot $bloodshot is released here already." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          tag="$bloodshot-$((${last:-0} + 1))"
+          { echo "bloodshot=$bloodshot"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+          echo "To pack: Bloodshot $bloodshot, as $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+
   windows:
     name: Pack it for Windows
+    needs: version
+    if: needs.version.outputs.tag != ''
+    env:
+      BLOODSHOT: ${{ needs.version.outputs.bloodshot }}
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -75,6 +121,10 @@ jobs:
 
   linux:
     name: Pack it for Linux
+    needs: version
+    if: needs.version.outputs.tag != ''
+    env:
+      BLOODSHOT: ${{ needs.version.outputs.bloodshot }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -154,7 +204,7 @@ jobs:
 
   release:
     name: Release it
-    needs: try
+    needs: [version, try]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -171,13 +221,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BUILD: ${{ inputs.build }}
+          BLOODSHOT: ${{ needs.version.outputs.bloodshot }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
           cd packs && ls -la
-          tag="$BLOODSHOT-$BUILD"
           cat > ../notes.md <<NOTES
-          Bloodshot with everything it takes to build and run its films. A [tAIverns](https://github.com/michaltalaga/taiverns) peon downloads it by itself when its bloodshot plugin is turned on.
+          Bloodshot with everything it takes to build and run its films. The bloodshot plugin of a [tAIverns](https://github.com/michaltalaga/taiverns) peon downloads the pack for its machine.
 
           Both files have [Bloodshot $BLOODSHOT](https://github.com/anomalyco/bloodshot/tree/$BLOODSHOT) and the Blood compiler, under the MIT licence, and what building and running a film needs, each part under its own licence:
           - Windows: [LLVM's Clang](https://github.com/llvm/llvm-project), [FFmpeg](https://github.com/BtbN/FFmpeg-Builds) (GPL; its source and how it is built are there), [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler), [wgpu-native](https://github.com/gfx-rs/wgpu-native) and [xwin](https://github.com/Jake-Shadle/xwin);
@@ -187,6 +237,8 @@ jobs:
           $(sha256sum *)
           \`\`\`
           NOTES
-          gh release create "$tag" ./* --title "Bloodshot ${BLOODSHOT#v}, build $BUILD" --notes-file ../notes.md --target "$GITHUB_SHA"
-          echo "For the plugin's release.json, in tAIverns:" >> "$GITHUB_STEP_SUMMARY"
-          for file in *; do echo "- $file: sha256 $(sha256sum "$file" | cut -d' ' -f1), size $(stat -c %s "$file")" >> "$GITHUB_STEP_SUMMARY"; done
+          # What a peon reads to learn of this release: its tag, Bloodshot's version, and each pack's hash and size.
+          for file in *; do jq -n --arg name "$file" --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" --argjson size "$(stat -c %s "$file")" '{$name, $sha256, $size}'; done |
+            jq -s --argjson layout "$LAYOUT" --arg tag "$TAG" --arg version "${BLOODSHOT#v}" '{$layout, $tag, $version, files: .}' > ../release.json
+          gh release create "$TAG" ./* ../release.json --latest --title "Bloodshot ${BLOODSHOT#v}, build ${TAG##*-}" --notes-file ../notes.md --target "$GITHUB_SHA"
+          { echo '```json'; cat ../release.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
