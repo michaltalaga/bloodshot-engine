@@ -91,6 +91,7 @@ jobs:
           mkdir -p /d/pack/{bloodshot,blood,llvm/bin,llvm/lib/clang,run,xwin,licences} /d/fetched && cd /d/pack
           # Bloodshot's source, with the packages its setup got.
           (cd /d/bloodshot && tar cf - --exclude=./.git --exclude=./.github --exclude=./.toolchain --exclude=./target --exclude=./docs --exclude=./perf --exclude=./changelog --exclude=./skills --exclude=./thorn.js .) | tar xf - -C bloodshot
+          echo "${BLOODSHOT#v}" > bloodshot/VERSION
           win=/d/bloodshot/target/win
           cp "$win/bin/blood.exe" blood/ && cp -r "$win/std-store" blood/
           cp -r "$win/include" "$win/lib" .

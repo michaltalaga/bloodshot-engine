@@ -1,7 +1,7 @@
 # The pack for Linux: a whole small system, in which a tAIverns peon builds a film and runs it, so that the peon's own machine needs nothing
 # installed. The Release workflow builds it and packs its files; the peon's bloodshot plugin unpacks them and runs each film in them, in a sandbox.
 #
-#   /opt/bloodshot   Bloodshot's source at its tag, with the packages it uses
+#   /opt/bloodshot   Bloodshot's source at its tag, with the packages it uses, and VERSION, which says what the tag is
 #   /opt/blood       the Blood compiler, and its standard library
 #   /opt/wgpu        wgpu-native
 FROM ubuntu:24.04
@@ -28,6 +28,7 @@ RUN set -eu; \
     unzip -q /tmp/wgpu.zip -d /opt/wgpu; \
     BLOOD_CC=clang-20 WGPU_HOME=/opt/wgpu scripts/bloodshot setup --no-oidn; \
     mv .toolchain/blood-*/bin /opt/blood; \
+    echo "${BLOODSHOT#v}" > VERSION; \
     rm -rf .git .github .toolchain target docs perf changelog skills thorn.js /opt/wgpu/lib/libwgpu_native.so /tmp/* /root/.cache
 
 # What Blood calls as its C compiler: Clang, with wgpu-native's header and library, which Blood clears from the environment.
